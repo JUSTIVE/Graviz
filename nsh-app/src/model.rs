@@ -159,7 +159,9 @@ pub struct Card {
     /// Whole type came from the overlay SDL.
     pub is_overlay: bool,
     /// The overlay added the type or any field or value of it, hidden rows
-    /// included. What Highlight keeps lit, as the web's `overlayNodeIds`.
+    /// included (the web's `overlayNodeIds`), or the type sits at an end of
+    /// an overlay edge. What Highlight keeps lit: a lit edge never runs into
+    /// a dimmed card.
     pub touched_by_overlay: bool,
     /// Graph row (field idx, then enum-value idx) → display row, `None` when
     /// hidden by the primitive-fields filter. Ports, pins and search hits go
@@ -1041,6 +1043,11 @@ pub fn build_model(graph: ParsedGraph, schema_name: String, options: &ModelOptio
             labels: pre[path.edge_index as usize].labels.clone(),
             is_overlay: pre[path.edge_index as usize].is_overlay,
         });
+    }
+
+    for e in edges.iter().filter(|e| e.is_overlay) {
+        cards[e.from as usize].touched_by_overlay = true;
+        cards[e.to as usize].touched_by_overlay = true;
     }
 
     Model {

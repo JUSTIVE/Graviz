@@ -658,6 +658,9 @@ mod tests {
         };
         let (a, b, c) = (edge("A"), edge("B"), edge("C"));
         assert!(!m.edges[a].is_overlay, "Query.a is base");
+        // A base type an overlay field points at is lit with its edge.
+        assert!(m.cards[m.index_of["B"] as usize].touched_by_overlay, "B is the end of Query.b");
+        assert!(!m.cards[m.index_of["A"] as usize].touched_by_overlay, "A only has base edges");
         assert!(m.edges[b].is_overlay, "Query.b is an overlay field into a base type");
         assert!(m.edges[c].is_overlay, "C is an overlay type");
 

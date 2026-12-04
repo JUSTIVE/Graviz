@@ -188,7 +188,7 @@ impl Store {
             full_model: signal(None),
             model_id: signal(0),
             investigate: signal(std::env::var("GRAVIZ_INVESTIGATE").is_ok()),
-            highlight_overlay: signal(false),
+            highlight_overlay: signal(std::env::var("GRAVIZ_HIGHLIGHT").is_ok()),
             dock_open: signal(std::env::var("GRAVIZ_DOCK").is_ok()),
             history_open: signal(false),
             palette_open: signal(std::env::var("GRAVIZ_PALETTE").is_ok()),
