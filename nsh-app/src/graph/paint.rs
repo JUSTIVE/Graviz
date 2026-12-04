@@ -75,21 +75,22 @@ fn edge_color(th: &Theme, group: EdgeGroup) -> Color {
 }
 
 fn edge_is_dimmed(index: u32, e: &EdgeVisual, st: &ViewState) -> bool {
-    // Highlight wins over everything else, as it does for the cards: what
-    // the overlay did not touch recedes, edges included.
-    if st.highlight_overlay {
-        return !e.is_overlay;
-    }
     // Investigate highlights types and rows, never edges: an edge into an
     // undocumented type says nothing about the edge.
     if st.investigate {
         return true;
     }
-    match (st.focused_edge, st.focus) {
+    let focus_dim = match (st.focused_edge, st.focus) {
         (Some(pinned), _) => pinned != index,
         (None, Some(f)) => e.from != f && e.to != f,
-        (None, None) => e.hub_faded,
+        (None, None) => false,
+    };
+    // Highlight stacks with focus, as it does for the cards: an edge stays
+    // lit only if both the overlay and the focus keep it.
+    if st.highlight_overlay {
+        return focus_dim || !e.is_overlay;
     }
+    focus_dim || (st.focus.is_none() && st.focused_edge.is_none() && e.hub_faded)
 }
 
 /// The edge drawn on top, thick and cased, instead of in the mesh.
@@ -319,18 +320,17 @@ pub fn paint(
             continue;
         }
         let ci = i as u32;
-        let receded = if st.highlight_overlay {
-            !card.is_overlay && !card.rows.iter().any(|r| r.is_overlay)
-        } else if st.investigate {
+        // The modes stack, as on the web: a card recedes when any one of
+        // them leaves it out.
+        let focus_out = match pinned_ends {
+            Some((from, to)) => ci != from && ci != to,
+            None => matches!(st.focus, Some(f) if f != ci && !neighbours.contains(&ci)),
+        };
+        let receded = focus_out
+            || (st.highlight_overlay && !card.touched_by_overlay)
             // Investigate is a search for what is missing; a fully
             // documented type is the answer "not here".
-            card_is_documented(card)
-        } else {
-            match pinned_ends {
-                Some((from, to)) => ci != from && ci != to,
-                None => matches!(st.focus, Some(f) if f != ci && !neighbours.contains(&ci)),
-            }
-        };
+            || (st.investigate && card_is_documented(card));
         let dim = if receded { DIM_ALPHA } else { 1.0 };
         let kind_c = th.kind_color(card.kind);
         let is_hovered = matches!(st.hover, Some(h) if h.card == ci);
@@ -670,5 +670,55 @@ mod tests {
 
         let off = edge_styles(&m, &th, &ViewState::default());
         assert_eq!(off[a].layer, 1, "with highlight off nothing recedes");
+    }
+
+    fn marked(base: &str, overlay: &str, options: &ModelOptions) -> crate::model::Model {
+        let opts = SdlToGraphOptions { hide_relay_boilerplate: false, ..Default::default() };
+        let g = sdl_to_graph(base, &opts);
+        let prepared = prepare_overlay(base, overlay);
+        let merged = sdl_to_graph(
+            &prepared.sdl,
+            &SdlToGraphOptions { remove: prepared.removals, override_duplicates: true, ..opts },
+        );
+        assert!(merged.error.is_none(), "{:?}", merged.error);
+        build_model(mark_overlay(&g, merged).0, "t".into(), options)
+    }
+
+    /// A type the overlay gave only a primitive field is still the overlay's,
+    /// even with primitive fields hidden: the web reads every field.
+    #[test]
+    fn highlight_keeps_a_type_whose_only_overlay_field_is_hidden() {
+        let m = marked(
+            "type Query { a: A }
+             type A { id: ID }",
+            "type A { note: String }",
+            &ModelOptions { today: "2020-01-01".into(), hide_primitive_fields: true, ..Default::default() },
+        );
+        let a = &m.cards[m.index_of["A"] as usize];
+        assert!(!a.rows.iter().any(|r| r.is_overlay), "the overlay row is hidden");
+        assert!(a.touched_by_overlay);
+        assert!(!m.cards[m.index_of["Query"] as usize].touched_by_overlay);
+    }
+
+    /// Highlight and focus stack: an overlay edge away from the focused
+    /// card recedes too.
+    #[test]
+    fn highlight_stacks_with_focus_on_edges() {
+        let m = marked(
+            "type Query { a: A, b: B }
+             type A { id: ID }
+             type B { id: ID }",
+            "type A { c: C }
+             type B { d: D }
+             type C { id: ID }
+             type D { id: ID }",
+            &ModelOptions { today: "2020-01-01".into(), bundle_edges: false, ..Default::default() },
+        );
+        let into = |n: &str| m.edges.iter().position(|e| e.to == m.index_of[n]).unwrap();
+        let st = ViewState { highlight_overlay: true, focus: Some(m.index_of["A"]), ..Default::default() };
+        let styles = edge_styles(&m, &Theme::dark(Color::WHITE), &st);
+        assert_eq!(styles[into("C")].layer, 1, "overlay edge at the focus stays lit");
+        assert_eq!(styles[into("D")].layer, 0, "overlay edge away from the focus recedes");
+        assert_eq!(styles[into("A")].layer, 0, "base edge at the focus recedes");
     }
 }

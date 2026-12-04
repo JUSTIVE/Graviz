@@ -158,6 +158,9 @@ pub struct Card {
     pub band: BandGeom,
     /// Whole type came from the overlay SDL.
     pub is_overlay: bool,
+    /// The overlay added the type or any field or value of it, hidden rows
+    /// included. What Highlight keeps lit, as the web's `overlayNodeIds`.
+    pub touched_by_overlay: bool,
     /// Graph row (field idx, then enum-value idx) → display row, `None` when
     /// hidden by the primitive-fields filter. Ports, pins and search hits go
     /// through this map.
@@ -870,6 +873,9 @@ pub fn build_model(graph: ParsedGraph, schema_name: String, options: &ModelOptio
             header_h,
             band,
             is_overlay: n.is_overlay,
+            touched_by_overlay: n.is_overlay
+                || n.fields.iter().flatten().any(|f| f.is_overlay)
+                || n.values.iter().flatten().any(|v| v.is_overlay),
             row_map,
         });
     }
