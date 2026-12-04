@@ -14,7 +14,7 @@ use super::{
 };
 use crate::{
     model::{
-        BAND_FONT_PX, CARD_PAD_X, Card, DESC_FONT_PX, EdgeGroup, HEADER_PAD_X, KIND_FONT_PX, Model, NAME_FONT_PX,
+        BAND_FONT_PX, CARD_PAD_X, Card, DESC_FONT_PX, EdgeGroup, EdgeVisual, HEADER_PAD_X, KIND_FONT_PX, Model, NAME_FONT_PX,
         ROW_FONT_PX, RowHit, RowKind, TIGHT_ROW_H, TypeColor, mono_w,
     },
     theme::{Color, Theme},
@@ -74,7 +74,12 @@ fn edge_color(th: &Theme, group: EdgeGroup) -> Color {
     }
 }
 
-fn edge_is_dimmed(index: u32, from: u32, to: u32, hub_faded: bool, st: &ViewState) -> bool {
+fn edge_is_dimmed(index: u32, e: &EdgeVisual, st: &ViewState) -> bool {
+    // Highlight wins over everything else, as it does for the cards: what
+    // the overlay did not touch recedes, edges included.
+    if st.highlight_overlay {
+        return !e.is_overlay;
+    }
     // Investigate highlights types and rows, never edges: an edge into an
     // undocumented type says nothing about the edge.
     if st.investigate {
@@ -82,8 +87,8 @@ fn edge_is_dimmed(index: u32, from: u32, to: u32, hub_faded: bool, st: &ViewStat
     }
     match (st.focused_edge, st.focus) {
         (Some(pinned), _) => pinned != index,
-        (None, Some(f)) => from != f && to != f,
-        (None, None) => hub_faded,
+        (None, Some(f)) => e.from != f && e.to != f,
+        (None, None) => e.hub_faded,
     }
 }
 
@@ -96,7 +101,8 @@ fn lifted(st: &ViewState) -> Option<u32> {
 /// the camera, so it is sent to the GPU when the state changes and not
 /// otherwise.
 pub fn edge_styles(model: &Model, th: &Theme, st: &ViewState) -> Vec<EdgeStyle> {
-    let receding = st.focused_edge.is_some() || st.focus.is_some() || st.investigate;
+    let receding =
+        st.focused_edge.is_some() || st.focus.is_some() || st.investigate || st.highlight_overlay;
     let dim = if receding { EDGE_DIM } else { 0.35 };
     model
         .edges
@@ -106,7 +112,7 @@ pub fn edge_styles(model: &Model, th: &Theme, st: &ViewState) -> Vec<EdgeStyle> 
             let c = edge_color(th, e.group);
             let (color, layer) = if Some(i as u32) == lifted(st) {
                 (c, 9)
-            } else if edge_is_dimmed(i as u32, e.from, e.to, e.hub_faded, st) {
+            } else if edge_is_dimmed(i as u32, e, st) {
                 (c.opacity(dim).over(th.bg), 0)
             } else {
                 (c, 1)
@@ -613,5 +619,56 @@ fn arrow(out: &mut Vec<TriVertex>, tip: (f32, f32), tangent: (f32, f32), k: f32,
     let (bx, by) = (tip.0 - ux * sz * 2.0, tip.1 - uy * sz * 2.0);
     for pos in [[tip.0, tip.1], [bx - uy * sz, by + ux * sz], [bx + uy * sz, by - ux * sz]] {
         out.push(TriVertex { pos, color });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use graviz_core::graph::{SdlToGraphOptions, mark_overlay, prepare_overlay, sdl_to_graph};
+
+    use super::*;
+    use crate::model::{ModelOptions, build_model};
+
+    /// Highlight dims every edge the overlay did not touch, the way it dims
+    /// the cards: an edge into a base type stayed lit before.
+    #[test]
+    fn highlight_overlay_dims_edges_the_overlay_did_not_touch() {
+        let base = "type Query { a: A }
+                    type A { id: ID }
+                    type B { id: ID }";
+        let overlay = "type Query { b: B, c: C }
+                       type C { id: ID }";
+        let opts = SdlToGraphOptions { hide_relay_boilerplate: false, ..Default::default() };
+        let g = sdl_to_graph(base, &opts);
+        let prepared = prepare_overlay(base, overlay);
+        let merged = sdl_to_graph(
+            &prepared.sdl,
+            &SdlToGraphOptions { remove: prepared.removals, override_duplicates: true, ..opts },
+        );
+        assert!(merged.error.is_none(), "{:?}", merged.error);
+        let (marked, _) = mark_overlay(&g, merged);
+        let m = build_model(
+            marked,
+            "t".into(),
+            &ModelOptions { today: "2020-01-01".into(), bundle_edges: false, ..Default::default() },
+        );
+        let edge = |to: &str| {
+            let to = m.index_of[to];
+            m.edges.iter().position(|e| e.to == to).unwrap_or_else(|| panic!("no edge into {to}"))
+        };
+        let (a, b, c) = (edge("A"), edge("B"), edge("C"));
+        assert!(!m.edges[a].is_overlay, "Query.a is base");
+        assert!(m.edges[b].is_overlay, "Query.b is an overlay field into a base type");
+        assert!(m.edges[c].is_overlay, "C is an overlay type");
+
+        let th = Theme::dark(Color::WHITE);
+        let on = ViewState { highlight_overlay: true, ..Default::default() };
+        let styles = edge_styles(&m, &th, &on);
+        assert_eq!(styles[a].layer, 0, "a base edge recedes");
+        assert_eq!(styles[b].layer, 1);
+        assert_eq!(styles[c].layer, 1);
+
+        let off = edge_styles(&m, &th, &ViewState::default());
+        assert_eq!(off[a].layer, 1, "with highlight off nothing recedes");
     }
 }

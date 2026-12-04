@@ -326,6 +326,9 @@ pub struct EdgeVisual {
     /// Field names (or relation kind) this edge represents — several when
     /// bundled.
     pub labels: Vec<SharedString>,
+    /// The overlay touched it: an end is a type the overlay added, or one of
+    /// the fields it carries is. Highlight keeps these lit.
+    pub is_overlay: bool,
 }
 
 /// In- or out-degree at which a node's edges get faded.
@@ -899,6 +902,7 @@ pub fn build_model(graph: ParsedGraph, schema_name: String, options: &ModelOptio
         edge_index: usize,
         bundled: u32,
         labels: Vec<SharedString>,
+        is_overlay: bool,
     }
     let mut pre: Vec<PreEdge> = Vec::new();
     let mut bundle_index: HashMap<(u32, u32), usize> = HashMap::new();
@@ -916,15 +920,28 @@ pub fn build_model(graph: ParsedGraph, schema_name: String, options: &ModelOptio
             EdgeKind::Implements => "implements".into(),
             EdgeKind::Union => "union member".into(),
         };
+        // Union members and interfaces carry no mark of their own, so those
+        // edges belong to the overlay only through an added type.
+        let field_overlay = match e.kind {
+            EdgeKind::Field | EdgeKind::Arg => e
+                .source_field_index
+                .and_then(|fi| graph.nodes[from as usize].fields.as_ref()?.get(fi))
+                .is_some_and(|f| f.is_overlay),
+            EdgeKind::Implements | EdgeKind::Union => false,
+        };
+        let is_overlay = field_overlay
+            || graph.nodes[from as usize].is_overlay
+            || graph.nodes[to as usize].is_overlay;
         if options.bundle_edges && e.kind == EdgeKind::Field {
             if let Some(&idx) = bundle_index.get(&(from, to)) {
                 pre[idx].bundled += 1;
                 pre[idx].labels.push(label);
+                pre[idx].is_overlay |= is_overlay;
                 continue;
             }
             bundle_index.insert((from, to), pre.len());
         }
-        pre.push(PreEdge { from, to, edge_index: ei, bundled: 1, labels: vec![label] });
+        pre.push(PreEdge { from, to, edge_index: ei, bundled: 1, labels: vec![label], is_overlay });
     }
     let mut degree = vec![0u32; cards.len()];
     for p in &pre {
@@ -1016,6 +1033,7 @@ pub fn build_model(graph: ParsedGraph, schema_name: String, options: &ModelOptio
             hub_faded: degree[le.from as usize] >= HUB_FADE_DEGREE
                 || degree[le.to as usize] >= HUB_FADE_DEGREE,
             labels: pre[path.edge_index as usize].labels.clone(),
+            is_overlay: pre[path.edge_index as usize].is_overlay,
         });
     }
 
