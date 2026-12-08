@@ -79,8 +79,8 @@ fn ink() -> Hsla {
 }
 
 pub fn page(store: Store) -> impl IntoElement {
+    let has_text = move || store.draft.with(|d| !d.trim().is_empty());
     let actions = tile_grid().columns(6).metrics(ACTION_UNIT, GAP).source(move || {
-        let has_text = store.draft.with(|d| !d.trim().is_empty());
         let open = tile("open-file", TileSize::Medium)
             .title("open")
             .front(|_| {
@@ -105,12 +105,21 @@ pub fn page(store: Store) -> impl IntoElement {
             store.draft_name.set(Some("Sample blog schema".into()));
             store.landing_error.set(None);
         });
-        let visualize = tile("visualize", TileSize::Medium).title("visualize").icon(Icon::Play);
-        let visualize = if has_text {
-            visualize.on_click(move || store.visualize())
-        } else {
-            visualize.color(nsh_metro::palette().subtle)
-        };
+        // The grid builds a tile once per key and keeps it, so the tile
+        // cannot be swapped when the draft fills: its colour follows the
+        // draft and the click checks it.
+        let visualize = tile("visualize", TileSize::Medium)
+            .title("visualize")
+            .icon(Icon::Play)
+            .color(move || {
+                let p = nsh_metro::palette();
+                if has_text() { p.accent } else { p.subtle }
+            })
+            .on_click(move || {
+                if has_text() {
+                    store.visualize();
+                }
+            });
         vec![open, sample, visualize]
     });
 
