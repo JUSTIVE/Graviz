@@ -1,4 +1,4 @@
-//! The landing screen: open a file or paste SDL; the
+//! The landing screen: open a file, load the sample, or paste SDL; the
 //! recently opened schemas as tiles; a drop target over all of it.
 
 use std::path::PathBuf;
@@ -12,6 +12,7 @@ use crate::{
     ui::{c, metro, mono, tilde},
 };
 
+pub const SAMPLE_SDL: &str = include_str!("../assets/sample.graphql");
 pub const EXTENSIONS: &str = ".graphql · .graphqls · .gql · .sdl · .txt";
 
 const ACTION_UNIT: f32 = 72.0;
@@ -99,13 +100,18 @@ pub fn page(store: Store) -> impl IntoElement {
                     )
             })
             .on_click(move || store.open_dialog());
+        let sample = tile("load-sample", TileSize::Medium).title("sample").icon(Icon::Flask).on_click(move || {
+            store.draft.set(SAMPLE_SDL.to_string());
+            store.draft_name.set(Some("Sample blog schema".into()));
+            store.landing_error.set(None);
+        });
         let visualize = tile("visualize", TileSize::Medium).title("visualize").icon(Icon::Play);
         let visualize = if has_text {
             visualize.on_click(move || store.visualize())
         } else {
             visualize.color(nsh_metro::palette().subtle)
         };
-        vec![open, visualize]
+        vec![open, sample, visualize]
     });
 
     let recents = dynamic(move || {
