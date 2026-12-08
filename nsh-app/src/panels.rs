@@ -5,13 +5,13 @@ use std::collections::{HashMap, HashSet};
 
 use graviz_core::graph::{NodeKind, default_root_ops, all_reachable_ids, is_until_expired, parse_until};
 use nsh_core::prelude::*;
-use nsh_metro::theme::{LIGHT, SEMIBOLD};
+use nsh_metro::{Icon, theme::{LIGHT, SEMIBOLD}};
 
 use crate::{
     model::{Model, today_string},
     store::Store,
     theme::{Color, Theme},
-    ui::{c, metro, mono, th},
+    ui::{MONO, c, icon, metro, mono, th},
 };
 
 type S = crate::model::SharedString;
@@ -128,12 +128,74 @@ pub fn orphans(store: Store) -> impl IntoElement {
     })
 }
 
+/// The filter box over the Deprecated list: matches a member, its type or
+/// its reason.
+fn deprecated_search(store: Store) -> impl IntoElement {
+    let focused = signal(false);
+    let field = element_ref();
+    view().flex_none().px(px(12.0)).py(px(8.0)).child(
+        view()
+            .w_full()
+            .h(px(30.0))
+            .flex_row()
+            .items_center()
+            .gap(px(8.0))
+            .px(px(8.0))
+            .border_1()
+            .border_color(move || if focused.get() { th().accent.hsla() } else { th().card_border.hsla() })
+            .bg(c(|t| t.input_bg))
+            .child(icon(Icon::Search, 12.0, c(|t| t.text_muted)))
+            .child(
+                nsh_core::element::input()
+                    .element_ref(&field)
+                    .flex_1()
+                    .min_w(px(0.))
+                    .font_family(MONO)
+                    .text_size(px(12.0))
+                    .text_color(c(|t| t.text))
+                    .placeholder("Filter deprecated…")
+                    .placeholder_color(c(|t| t.text_muted))
+                    .caret_color(c(|t| t.accent))
+                    .selection_color(c(|t| t.accent.opacity(0.35)))
+                    .auto_capitalize(AutoCapitalize::None)
+                    .auto_correct(false)
+                    .value(move || store.deprecated_query.get())
+                    .on_change(move |s: &str| store.deprecated_query.set(s.to_string()))
+                    .on_focus(move || focused.set(true))
+                    .on_blur(move || focused.set(false))
+                    .on_key_down(move |e: &KeyEvent| {
+                        if e.key.as_ref() == "Escape" {
+                            store.deprecated_query.set(String::new());
+                            field.blur();
+                        }
+                    }),
+            )
+            .child(when(move || !store.deprecated_query.with(String::is_empty), move || {
+                view()
+                    .flex_none()
+                    .cursor(Cursor::Pointer)
+                    .on_press(move || store.deprecated_query.set(String::new()))
+                    .child(icon(Icon::Close, 12.0, c(|t| t.text_muted)))
+            })),
+    )
+}
+
 pub fn deprecated(store: Store) -> impl IntoElement {
     let selected = signal(None::<u32>);
-    dynamic(move || {
+    let list = dynamic(move || {
         let Some(model) = store.full_model.get() else { return view().into_element() };
         selected.set(None);
-        let rows = build_until_rows(&model, &today_string());
+        let query = store.deprecated_query.get();
+        let rows = build_until_rows(&model, &today_string(), &query);
+        if rows.is_empty() {
+            return view()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .p(px(24.0))
+                .child(metro(format!("nothing deprecated matches \"{}\"", query.trim()), 12.0).text_color(c(|t| t.text_muted)))
+                .into_element();
+        }
         let mut list = view();
         for row in rows {
             list = list.child(match row {
@@ -219,7 +281,8 @@ pub fn deprecated(store: Store) -> impl IntoElement {
             });
         }
         scroll().flex_1().min_h(px(0.)).child(list).into_element()
-    })
+    });
+    view().flex_1().min_h(px(0.)).child(deprecated_search(store)).child(list)
 }
 
 const KIND_ORDER: [NodeKind; 6] = [
@@ -354,7 +417,8 @@ impl Variant {
 }
 
 
-fn build_until_rows(model: &Model, today: &str) -> Vec<UntilRow> {
+fn build_until_rows(model: &Model, today: &str, query: &str) -> Vec<UntilRow> {
+    let query = query.trim().to_lowercase();
     let (mut expired, mut upcoming, mut undated) = (Vec::new(), Vec::new(), Vec::new());
     for (i, node) in model.graph.nodes.iter().enumerate() {
         // Enums carry their deprecations on values, everything else on fields.
@@ -378,6 +442,12 @@ fn build_until_rows(model: &Model, today: &str) -> Vec<UntilRow> {
             let until = parse_until(reason);
             if until.is_none() && !is_deprecated {
                 continue;
+            }
+            if !query.is_empty() {
+                let hit = |s: &str| s.to_lowercase().contains(&query);
+                if !(hit(name) || hit(&model.cards[i].name) || reason.is_some_and(hit)) {
+                    continue;
+                }
             }
             let entry = Entry {
                 card: i as u32,
@@ -595,6 +665,34 @@ fn skip_whitespace(s: &str, from: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn deprecated_model() -> Model {
+        let g = graviz_core::graph::sdl_to_graph(
+            "type Query { a: String @deprecated(reason: \"use b\") b: String old: Post @deprecated }
+             type Post { title: String @deprecated(reason: \"gone [until 2000-01-01]\") }",
+            &Default::default(),
+        );
+        crate::model::build_model(g, "t".into(), &crate::model::ModelOptions { today: "2020-01-01".into(), ..Default::default() })
+    }
+
+    fn field_names(rows: &[UntilRow]) -> Vec<String> {
+        rows.iter()
+            .filter_map(|r| match r {
+                UntilRow::Field { name, .. } => Some(name.to_string()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_deprecated_filter_matches_member_type_and_reason() {
+        let m = deprecated_model();
+        assert_eq!(field_names(&build_until_rows(&m, "2020-01-01", "")).len(), 3);
+        assert_eq!(field_names(&build_until_rows(&m, "2020-01-01", " OLD ")), ["old"], "member, any case");
+        assert_eq!(field_names(&build_until_rows(&m, "2020-01-01", "post")), ["title"], "owning type");
+        assert_eq!(field_names(&build_until_rows(&m, "2020-01-01", "use b")), ["a"], "reason");
+        assert!(build_until_rows(&m, "2020-01-01", "nothing").is_empty(), "no banner without a hit");
+    }
 
     #[test]
     fn days_from_civil_counts_days_since_the_epoch() {

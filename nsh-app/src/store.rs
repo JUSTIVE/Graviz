@@ -123,6 +123,8 @@ pub struct Store {
     pub doc: Signal<Option<Doc>>,
     pub overlay: Signal<Overlay>,
     pub overlay_draft: Signal<String>,
+    /// The Deprecated tab's filter, kept across pivot swipes.
+    pub deprecated_query: Signal<String>,
     pub mode: Signal<Mode>,
     pub root_override: Signal<Option<String>>,
     pub model: Signal<Option<Shared<Model>>>,
@@ -182,6 +184,7 @@ impl Store {
             doc: signal(None),
             overlay: signal(Overlay::default()),
             overlay_draft: signal(String::new()),
+            deprecated_query: signal(String::new()),
             mode: signal(mode),
             root_override: signal(None),
             model: signal(None),

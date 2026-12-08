@@ -11,7 +11,8 @@ nsh-core = { version = "0.6.1", features = ["svg"] }
 nsh-platform-macos = { version = "0.6.1", default-features = false, features = ["svg"] }
 graviz-core = { path = "../gpui-app/core" }
 # The Windows Phone "Metro" design system on nsh: the chrome around the graph.
-nsh-metro = { git = "https://github.com/JUSTIVE/nsh-metro", rev = "49db8aa" }
+# `nsh-0.6`: the 0.6-era line, with the pivot's header size option.
+nsh-metro = { git = "https://github.com/JUSTIVE/nsh-metro", rev = "a8473ca" }
 serde = { version = "1", features = ["derive"] }
 # The update check: one blocking GET to GitHub's API, off the main thread.
 ureq = { version = "2", features = ["json"] }

@@ -114,6 +114,9 @@ fn sidebar(store: Store, open: impl Fn() -> bool + Copy + 'static, width: impl F
         };
         let pick = list.clone();
         nsh_metro::pivot(headers, at)
+            // The phone's 48px headers leave a sidebar room for one: at this
+            // size the next header stays in reach.
+            .header_size(SIDEBAR_HEADER_PX)
             .panes(list.into_iter().map(|mode| {
                 move || match mode {
                     Mode::Reachable => tree::page(store).into_element(),
@@ -148,7 +151,7 @@ fn sidebar(store: Store, open: impl Fn() -> bool + Copy + 'static, width: impl F
                 .child(
                     view()
                         .absolute()
-                        .top(px(18.0))
+                        .top(px(10.0))
                         .right(px(6.0))
                         .size(px(36.0))
                         .items_center()
@@ -161,6 +164,9 @@ fn sidebar(store: Store, open: impl Fn() -> bool + Copy + 'static, width: impl F
                 ),
         )
 }
+
+/// The sidebar pivot's header size.
+const SIDEBAR_HEADER_PX: f32 = 24.0;
 
 fn mode_word(mode: Mode) -> &'static str {
     match mode {

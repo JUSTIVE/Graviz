@@ -161,6 +161,9 @@ pub fn editor(
         .child(
             nsh_core::element::input()
                 .multiline(true)
+                // Code, not prose: no capitals, spelling or smart quotes.
+                .auto_capitalize(AutoCapitalize::None)
+                .auto_correct(false)
                 .flex_1()
                 .p(px(pad))
                 .font_family(MONO)
