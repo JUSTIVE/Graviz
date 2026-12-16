@@ -166,6 +166,9 @@ pub struct Canvas {
     pub hovered_edge: Option<u32>,
     pub focused_edge: Option<u32>,
     pending_center: Option<u32>,
+    /// The display row `pending_center` lands on, when the search picked a
+    /// field: the camera centres on that row, not on the card.
+    pending_row: Option<usize>,
     pending_edge: Option<u32>,
     focus_changed_at: Option<Instant>,
     /// While a drag holds the cursor against a side: velocity, last step.
@@ -204,6 +207,7 @@ impl Default for Canvas {
             hovered_edge: None,
             focused_edge: preset.is_some().then_some(debug_edge).flatten(),
             pending_center: None,
+            pending_row: None,
             pending_edge: preset.is_none().then_some(debug_edge).flatten(),
             focus_changed_at: None,
             edge_pan: None,
@@ -262,6 +266,7 @@ impl Canvas {
         self.drag = None;
         self.focus = None;
         self.pending_center = None;
+        self.pending_row = None;
         self.pinned = None;
         self.hover_pos = None;
         self.hovered_edge = None;
@@ -295,6 +300,7 @@ impl Canvas {
         self.fitted = true;
         if let Some(f) = focus {
             self.pending_center = Some(f);
+            self.pending_row = None;
             self.suppress_push = true;
         }
         changes
@@ -320,7 +326,7 @@ impl Canvas {
         let k = ((self.vw - pad) / gw).min((self.vh - pad) / gh).clamp(ZOOM_MIN, 1.2);
         if k < 0.15 {
             if let Some(root) = root {
-                self.frame_on(root, 0.8);
+                self.frame_on(root, 0.8, None);
                 return ALL;
             }
         }
@@ -339,7 +345,11 @@ impl Canvas {
             self.fitted = true;
         }
         if let Some(card) = self.pending_center.take() {
+            let row = self.pending_row.take();
             self.center_on(card);
+            if row.is_some() {
+                self.frame_on(card, self.cam.k, row);
+            }
             c |= ALL;
         }
         if let Some(ei) = self.pending_edge.take() {
@@ -441,11 +451,14 @@ impl Canvas {
         self.focused_edge = Some(edge);
     }
 
-    /// Put `card` in the middle of the canvas without selecting it.
-    fn frame_on(&mut self, card: u32, k: f32) {
+    /// Put `card` in the middle of the canvas without selecting it. With a
+    /// display `row`, that row's middle is what lands in the middle: on a
+    /// tall card the card's own middle can leave the field off screen.
+    fn frame_on(&mut self, card: u32, k: f32, row: Option<usize>) {
         let Some(m) = self.m() else { return };
         let (c, p) = (&m.cards[card as usize], m.positions[card as usize]);
-        self.cam = Camera { x: self.vw / 2.0 - (p.x + c.w / 2.0) * k, y: self.vh / 2.0 - (p.y + c.h / 2.0) * k, k };
+        let cy = row.filter(|&r| r < c.rows.len()).map_or(c.h / 2.0, |r| c.row_y(r) + c.body_pitch() / 2.0);
+        self.cam = Camera { x: self.vw / 2.0 - (p.x + c.w / 2.0) * k, y: self.vh / 2.0 - (p.y + cy) * k, k };
     }
 
     fn center_on(&mut self, card: u32) {
@@ -456,7 +469,7 @@ impl Canvas {
         }
         self.suppress_push = false;
         let k = self.cam.k.max(0.9);
-        self.frame_on(card, k);
+        self.frame_on(card, k, None);
         if self.focus != Some(card) {
             self.focus_changed_at = Some(Instant::now());
         }
@@ -472,8 +485,10 @@ impl Canvas {
         if card as usize >= m.cards.len() {
             return Changes::default();
         }
-        self.pinned = row.and_then(|r| m.cards[card as usize].display_row(r)).map(|r| (card, r));
+        let display = row.and_then(|r| m.cards[card as usize].display_row(r));
+        self.pinned = display.map(|r| (card, r));
         self.pending_center = Some(card);
+        self.pending_row = display;
         ALL
     }
 
@@ -481,6 +496,7 @@ impl Canvas {
         match self.history.pop() {
             Some(HistoryItem::Card(prev)) => {
                 self.pending_center = Some(prev);
+                self.pending_row = None;
                 self.suppress_push = true;
             }
             Some(HistoryItem::Edge(ei)) => self.pending_edge = Some(ei),
@@ -494,6 +510,7 @@ impl Canvas {
         match item {
             HistoryItem::Card(card) => {
                 self.pending_center = Some(card);
+                self.pending_row = None;
                 self.suppress_push = true;
             }
             HistoryItem::Edge(ei) => self.pending_edge = Some(ei),
