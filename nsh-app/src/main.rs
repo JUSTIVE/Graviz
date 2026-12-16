@@ -162,7 +162,7 @@ fn main_view() -> impl IntoElement {
                     _ => screen(landing::page(store)),
                 })),
         )
-        .child(shell::commit_badge())
+        .child(shell::version_badge())
         .child(settings)
 }
 

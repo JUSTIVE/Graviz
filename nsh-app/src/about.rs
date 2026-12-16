@@ -4,7 +4,6 @@ use nsh_core::prelude::*;
 use nsh_metro::{TextStyle, button, theme::{SEMILIGHT, size}};
 
 use crate::{
-    shell::COMMIT,
     store::{Route, Store},
     ui::metro,
 };
@@ -170,7 +169,7 @@ pub fn page(store: Store) -> impl IntoElement {
                 "Stack — Rust on Native Shell, with the graph drawn by its own Metal renderer. Schema \
                  parsing, layout and overlay merging are all native, with no browser, WASM or worker \
                  pool in the path.{}",
-                COMMIT.map(|c| format!(" Build {c}.")).unwrap_or_default()
+                format!(" Version {}.", crate::shell::version_label())
             ))))
             .child(section("Rendering", RENDERING))
             .child(section("Graph and layout", LAYOUT))

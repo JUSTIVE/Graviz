@@ -2,7 +2,8 @@
 //!
 //! No auto-download/install — that needs Developer ID signing + notarization,
 //! which this ad-hoc-signed build doesn't have. Just a small header badge
-//! linking to the release page when the latest tag differs from ours.
+//! linking to the release page when the latest tag is a newer SemVer than
+//! ours.
 
 const REPO: &str = "JUSTIVE/Graviz";
 
@@ -34,7 +35,15 @@ fn parse_release(body: &serde_json::Value, current: &str) -> Option<UpdateInfo> 
     let tag = body.get("tag_name")?.as_str()?;
     let url = body.get("html_url")?.as_str()?;
     let latest = tag.trim_start_matches('v');
-    (latest != current).then(|| UpdateInfo { version: latest.to_string(), url: url.to_string() })
+    (semver(latest)? > semver(current)?).then(|| UpdateInfo { version: latest.to_string(), url: url.to_string() })
+}
+
+/// `1.2.3` (a `-pre` or `+build` suffix ignored) as comparable numbers.
+fn semver(v: &str) -> Option<(u64, u64, u64)> {
+    let core = v.split(['-', '+']).next()?;
+    let mut parts = core.split('.').map(|p| p.parse::<u64>().ok());
+    let v = (parts.next()??, parts.next()??, parts.next()??);
+    parts.next().is_none().then_some(v)
 }
 
 #[cfg(test)]
@@ -60,6 +69,18 @@ mod tests {
     fn tag_without_a_leading_v_still_compares() {
         let body = json!({ "tag_name": "0.1.0", "html_url": "https://github.com/x/y/releases/tag/0.1.0" });
         assert!(parse_release(&body, "0.1.0").is_none());
+    }
+
+    #[test]
+    fn older_tag_yields_nothing() {
+        let body = json!({ "tag_name": "v0.2.0", "html_url": "https://github.com/x/y/releases/tag/v0.2.0" });
+        assert!(parse_release(&body, "0.3.0").is_none());
+    }
+
+    #[test]
+    fn versions_compare_by_number_not_text() {
+        let body = json!({ "tag_name": "v0.10.0", "html_url": "https://github.com/x/y/releases/tag/v0.10.0" });
+        assert!(parse_release(&body, "0.9.0").is_some());
     }
 
     #[test]

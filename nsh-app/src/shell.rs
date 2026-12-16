@@ -133,16 +133,24 @@ pub fn nav(store: Store) -> impl IntoElement {
 }
 
 /// The build's commit, centred along the bottom, when there is one.
-pub fn commit_badge() -> impl IntoElement {
-    when(COMMIT.is_some(), || {
-        view()
-            .absolute()
-            .bottom(px(8.0))
-            .left(px(0.))
-            .right(px(0.))
-            .flex_row()
-            .justify_center()
-            .pointer_events(PointerEvents::None)
-            .child(text(COMMIT.unwrap_or_default()).font_family(MONO).text_size(px(10.0)).text_color(c(|t| t.text_muted.opacity(0.4))))
-    })
+/// The app's SemVer (Cargo.toml's `version`, the one source: the bundle's
+/// Info.plist and the update check read it too).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// `v0.4.0 · 1c3cda`: the SemVer with the build's commit, in the
+/// bottom-left corner.
+pub fn version_label() -> String {
+    match COMMIT {
+        Some(c) => format!("v{VERSION} · {c}"),
+        None => format!("v{VERSION}"),
+    }
+}
+
+pub fn version_badge() -> impl IntoElement {
+    view()
+        .absolute()
+        .bottom(px(8.0))
+        .left(px(12.0))
+        .pointer_events(PointerEvents::None)
+        .child(text(version_label()).font_family(MONO).text_size(px(10.0)).text_color(c(|t| t.text_muted.opacity(0.4))))
 }
