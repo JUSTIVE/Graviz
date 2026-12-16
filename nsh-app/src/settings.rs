@@ -112,6 +112,13 @@ pub fn page(store: Store) -> impl IntoElement {
         .child(setting_label("Scrolling"))
         .child(radio_group(move || store.scroll_mode(), SCROLLING, move |m| store.set_settings(|s| s.scroll_mode = m)))
         .child(view().mt(px(8.)).child(nsh_metro::text(TextStyle::Small, "Dragging the canvas pans it either way.")))
+        .child(view().mt(px(32.)).child(
+            nsh_metro::toggle_switch(move || store.settings.with(|s| s.show_perf))
+                .header("Performance chart")
+                .labels("Shown", "Hidden")
+                .on_change(move |on| store.set_settings(|s| s.show_perf = on)),
+        ))
+        .child(view().mt(px(8.)).child(nsh_metro::text(TextStyle::Small, "Frame rate and paint cost in the canvas's corner.")))
         .child(when(settings_file.is_some(), move || {
             let path = settings_file.clone().unwrap_or_default();
             view()

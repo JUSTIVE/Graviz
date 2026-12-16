@@ -468,7 +468,7 @@ fn canvas_overlays(store: Store) -> impl IntoElement {
         .absolute()
         .inset_0()
         .pointer_events(PointerEvents::BoxNone)
-        .child(perf_panel(store))
+        .child(when(move || store.settings.with(|s| s.show_perf), move || perf_panel(store)))
         .child(tooltip_view(store))
         .child(edge_card(store))
         .child(back_to_graph(store))

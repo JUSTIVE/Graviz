@@ -39,6 +39,9 @@ pub struct Settings {
     pub scroll_mode: ScrollMode,
     /// Metro accent name (`nsh_metro::Accent::name`).
     pub accent: String,
+    /// The frame-rate chart and paint cost over the canvas. Off unless
+    /// turned on in settings.
+    pub show_perf: bool,
 }
 
 /// Drag limits for the two resizable panes, matching the web's clamps.
@@ -63,6 +66,7 @@ impl Default for Settings {
             theme_mode: ThemeMode::System,
             scroll_mode: ScrollMode::Zoom,
             accent: "cobalt".to_string(),
+            show_perf: false,
         }
     }
 }
