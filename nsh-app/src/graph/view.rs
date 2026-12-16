@@ -700,6 +700,7 @@ impl NativeComponent for Graph {
             }
             "clearHistory" => v.apply(Canvas::clear_history),
             "clearEdge" => v.apply(Canvas::clear_focused_edge),
+            "clearSelection" => v.apply(Canvas::clear_selection),
             "closeMenu" => v.apply(Canvas::close_menu),
             "fit" => v.apply(Canvas::fit),
             _ => {}

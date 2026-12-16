@@ -302,7 +302,8 @@ fn shortcuts(store: Store) {
         } else if store.menu.with_untracked(Option::is_some) {
             store.command("closeMenu", serde_json::Value::Null);
         } else {
-            store.command("clearEdge", serde_json::Value::Null);
+            store.command("clearSelection", serde_json::Value::Null);
+            store.deselect_gen.update(|g| *g += 1);
         }
     });
 }

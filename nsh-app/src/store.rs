@@ -139,6 +139,8 @@ pub struct Store {
     pub palette_open: Signal<bool>,
     /// Bumps each time the palette opens, so it starts empty.
     pub palette_gen: Signal<u64>,
+    /// Bumped by Escape: the sidebar drops its selected type with it.
+    pub deselect_gen: Signal<u64>,
 
     pub canvas: Signal<CanvasState>,
     pub hover: Signal<Hover>,
@@ -196,6 +198,7 @@ impl Store {
             history_open: signal(false),
             palette_open: signal(std::env::var("GRAVIZ_PALETTE").is_ok()),
             palette_gen: signal(0),
+            deselect_gen: signal(0),
             canvas: signal(CanvasState::default()),
             hover: signal(Hover::default()),
             menu: signal(None),

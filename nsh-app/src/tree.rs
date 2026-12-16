@@ -202,6 +202,18 @@ pub fn page(store: Store) -> impl IntoElement {
         });
         tree.active.update(|a| *a = (*a as i32 + d).clamp(0, n.saturating_sub(1) as i32) as usize);
     });
+    // Escape drops the selection: the detail pane goes back to empty along
+    // with the canvas's focus.
+    effect(move || {
+        if store.deselect_gen.get() == 0 {
+            return;
+        }
+        untracked(|| {
+            tree.selected.set(None);
+            tree.pinned.set(None);
+            tree.menu_field.set(None);
+        });
+    });
     // A new model (another slice, another schema) starts the tree over, but
     // a root that was picked stays picked while the new model declares it:
     // picking one rebuilds through here.

@@ -528,6 +528,19 @@ impl Canvas {
         ALL
     }
 
+    /// Escape: drops the focused card, the pinned row and the focused edge,
+    /// as a click on empty canvas does.
+    pub fn clear_selection(&mut self) -> Changes {
+        if self.focus.is_none() && self.pinned.is_none() && self.focused_edge.is_none() {
+            return Changes::default();
+        }
+        self.focus = None;
+        self.pinned = None;
+        self.hovered_edge = None;
+        self.focused_edge = None;
+        ALL
+    }
+
     pub fn clear_focused_edge(&mut self) -> Changes {
         if self.focused_edge.take().is_some() { ALL } else { Changes::default() }
     }
