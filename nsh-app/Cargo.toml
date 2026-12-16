@@ -7,12 +7,12 @@ rust-version = "1.97"
 [dependencies]
 # Longbridge's Native Shell (https://nsh.dev): the app's chrome is native
 # AppKit views. The graph is not — see src/graph.
-nsh-core = { version = "0.6.1", features = ["svg"] }
-nsh-platform-macos = { version = "0.6.1", default-features = false, features = ["svg"] }
+nsh-core = { version = "0.9.0", features = ["svg"] }
+nsh-platform-macos = { version = "0.9.0", default-features = false, features = ["svg"] }
 graviz-core = { path = "../gpui-app/core" }
 # The Windows Phone "Metro" design system on nsh: the chrome around the graph.
-# `nsh-0.6`: the 0.6-era line, with the pivot's header size option.
-nsh-metro = { git = "https://github.com/JUSTIVE/nsh-metro", rev = "a8473ca" }
+# main at "Upgrade nsh to 0.9.0".
+nsh-metro = { git = "https://github.com/JUSTIVE/nsh-metro", rev = "6bcedc1" }
 serde = { version = "1", features = ["derive"] }
 # The update check: one blocking GET to GitHub's API, off the main thread.
 ureq = { version = "2", features = ["json"] }

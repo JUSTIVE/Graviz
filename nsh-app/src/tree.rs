@@ -585,7 +585,7 @@ fn type_row(tree: Tree, m: &Model, card: u32, chips: &[S]) -> impl IntoElement {
     let name = c_.name.to_string();
     let menu = nsh_metro::context_menu()
         .item("show in graph", move || tree.select_card(card, None))
-        .item("copy name", move || set_clipboard(name.clone()));
+        .item("copy name", move || { let _ = set_clipboard_text(name.clone()); });
     let row = view()
         .w_full()
         .h(px(LIST_ROW_H))
@@ -860,7 +860,7 @@ fn field_row(tree: Tree, m: &Model, card: u32, dix: usize) -> impl IntoElement {
                     .hover(|s| s.bg(th().hover_bg.hsla()))
                     .cursor(Cursor::Pointer)
                     .on_press(move || {
-                        set_clipboard(path.clone());
+                        let _ = set_clipboard_text(path.clone());
                         tree.menu_field.set(None);
                     }),
             )

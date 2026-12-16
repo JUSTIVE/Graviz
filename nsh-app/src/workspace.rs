@@ -809,7 +809,7 @@ fn context_menu(store: Store) -> impl IntoElement {
                 .hover(|s| s.bg(th().hover_bg.hsla()))
                 .cursor(Cursor::Pointer)
                 .on_press(move || {
-                    set_clipboard(copy.clone());
+                    let _ = set_clipboard_text(copy.clone());
                     store.command("closeMenu", serde_json::Value::Null);
                 })
         };
