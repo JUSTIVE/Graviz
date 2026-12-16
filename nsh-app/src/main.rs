@@ -58,8 +58,30 @@ fn args() -> Args {
     a
 }
 
+/// The app's one window. Since nsh 0.9 (window model v2) the host window
+/// `run_app` makes never shows: an app that declares no window has none.
 #[component]
 pub fn App() -> impl IntoElement {
+    nsh_core::element::desktop::window()
+        .id("main")
+        .title("Graviz")
+        .default_size(size(px(1440.), px(900.)))
+        .attributes(window_attributes())
+        .content(main_view)
+}
+
+/// The header draws its own title bar (`chrome::TitleStrip`): the system's
+/// is hidden. The window's attributes now own its style mask, so a mask
+/// set from a view's `viewDidMoveToWindow` would be overwritten.
+fn window_attributes() -> nsh_core::desktop::WindowAttributes {
+    let mut title_bar = nsh_core::desktop::TitleBarOptions::default();
+    title_bar.style = nsh_core::desktop::TitleBarStyle::Hidden;
+    let mut attributes = nsh_core::desktop::WindowAttributes::default();
+    attributes.title_bar = Some(title_bar);
+    attributes
+}
+
+fn main_view() -> impl IntoElement {
     let store = Store::new();
     let s0 = store.settings.get_untracked();
     MetroTheme::set_accent(theme::accent_from_name(&s0.accent));

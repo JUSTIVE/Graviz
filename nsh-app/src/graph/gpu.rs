@@ -574,8 +574,10 @@ impl Gpu {
         self.bind = bind_group(&self.device, &self.layout, &self.globals, &self.styles, &self.atlas_view, &self.sampler);
     }
 
-    /// Draws one frame. `scale` is device pixels per point.
-    pub fn render(&mut self, cam: Camera, scale: f32, frame: &Frame, fonts: &mut Fonts) {
+    /// Draws one frame. `scale` is device pixels per point. False when the
+    /// surface gave no texture (occluded, timed out, reconfigured): nothing
+    /// was presented, and the caller owes the frame again.
+    pub fn render(&mut self, cam: Camera, scale: f32, frame: &Frame, fonts: &mut Fonts) -> bool {
         let (w, h) = (self.config.width as f32 / scale, self.config.height as f32 / scale);
         let globals = Globals {
             scale: [cam.k * 2.0 / w, -cam.k * 2.0 / h],
@@ -610,10 +612,10 @@ impl Gpu {
 
         let target = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => return,
+            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => return false,
             _ => {
                 self.surface.configure(&self.device, &self.config);
-                return;
+                return false;
             }
         };
         let view = target.texture.create_view(&Default::default());
@@ -668,6 +670,7 @@ impl Gpu {
         }
         self.queue.submit([encoder.finish()]);
         self.queue.present(target);
+        true
     }
 }
 

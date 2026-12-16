@@ -539,7 +539,13 @@ impl GraphView {
         fonts.scale = self.scale();
         paint::paint(&mut frame, &mut fonts, &model, &theme, cam, vw, vh, &view);
         let painted = t.elapsed().as_secs_f32() * 1000.0;
-        gpu.render(cam, self.scale(), &frame, &mut fonts);
+        if !gpu.render(cam, self.scale(), &frame, &mut fonts) {
+            // Since nsh 0.9 the window opens after its content: the first
+            // frame finds the surface occluded. Keep it owed, or the graph
+            // stays blank until something else changes.
+            state.dirty.set(true);
+            return false;
+        }
         let ms = t.elapsed().as_secs_f32() * 1000.0;
         if let Some(bench) = state.bench.borrow_mut().as_mut() {
             bench.paint.push((cam.k, painted, frame.rects.len(), frame.glyphs.len()));
