@@ -77,6 +77,76 @@ pub fn fuzzy_score(query: &str, target: &str) -> Option<FuzzyMatch> {
     Some(FuzzyMatch { score, indices })
 }
 
+/// How many edits a query of `len` characters may be off by: none under
+/// three (too many names are one edit from a two-letter query), one up to
+/// five, two beyond.
+fn typo_budget(len: usize) -> usize {
+    match len {
+        0..=2 => 0,
+        3..=5 => 1,
+        _ => 2,
+    }
+}
+
+/// Optimal string alignment distance (Levenshtein plus swapping two
+/// neighbours, the commonest slip: `repositroy`), on lowercase chars.
+fn edit_distance(a: &[char], b: &[char]) -> usize {
+    let (n, m) = (a.len(), b.len());
+    let mut d = vec![vec![0usize; m + 1]; n + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for j in 0..=m {
+        d[0][j] = j;
+    }
+    for i in 1..=n {
+        for j in 1..=m {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut v = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                v = v.min(d[i - 2][j - 2] + 1);
+            }
+            d[i][j] = v;
+        }
+    }
+    d[n][m]
+}
+
+/// The typo fallback: `query` within a few edits of `target` or of a prefix
+/// of it (the query is often the start of a name still being typed).
+/// `None` past the budget. Scored as the corrected query would be by
+/// [`fuzzy_score`], less [`TYPO_PENALTY`] an edit, so `repositroy` puts
+/// `Repository` near what `repository` would; indices cover that prefix.
+pub fn typo_score(query: &str, target: &str) -> Option<FuzzyMatch> {
+    let q: Vec<char> = query.chars().flat_map(|c| c.to_lowercase()).collect();
+    let t: Vec<char> = target.chars().flat_map(|c| c.to_lowercase()).collect();
+    let budget = typo_budget(q.len());
+    if budget == 0 || t.len() != target.chars().count() {
+        return None;
+    }
+    let lo = q.len().saturating_sub(budget).max(1);
+    let hi = (q.len() + budget).min(t.len());
+    // Fewest edits, then the longest prefix: `titel` is `title` by a swap,
+    // not `titl` by a deletion.
+    let (dist, len) = (lo..=hi).map(|l| (edit_distance(&q, &t[..l]), std::cmp::Reverse(l))).min().map(|(d, l)| (d, l.0))?;
+    if dist > budget {
+        return None;
+    }
+    let corrected: String = target.chars().take(len).collect();
+    let mut m = fuzzy_score(&corrected, target)?;
+    m.score -= TYPO_PENALTY * dist as i32;
+    Some(m)
+}
+
+/// What one edit costs a typo hit against an exact one.
+pub const TYPO_PENALTY: i32 = 12;
+
+/// A name's match: in order ([`fuzzy_score`]), or else a typo away
+/// ([`typo_score`]).
+pub fn name_score(query: &str, target: &str) -> Option<FuzzyMatch> {
+    fuzzy_score(query, target).or_else(|| typo_score(query, target))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ProseMatch {
     /// Character index of the match start.
@@ -168,8 +238,9 @@ impl SearchResult {
 
 /// Full search over the graph: fuzzy on names, prose fallback on
 /// descriptions / deprecation reasons (only when the name missed, so nothing
-/// appears twice), and `"Type.field"` dotted mode. Sorted by score, capped
-/// at [`MAX_RESULTS`].
+/// appears twice), and `"Type.field"` dotted mode. A name the query is not
+/// in order in may still match a typo away ([`name_score`]). Sorted by
+/// score, capped at [`MAX_RESULTS`].
 pub fn search_graph(graph: &ParsedGraph, query: &str) -> Vec<SearchResult> {
     let q = query.trim();
     if q.is_empty() {
@@ -183,7 +254,7 @@ pub fn search_graph(graph: &ParsedGraph, query: &str) -> Vec<SearchResult> {
         let type_part = &q[..dot_idx];
         let field_part = &q[dot_idx + 1..];
         for (ni, node) in graph.nodes.iter().enumerate() {
-            let Some(tm) = fuzzy_score(type_part, &node.name) else { continue };
+            let Some(tm) = name_score(type_part, &node.name) else { continue };
             let fields = node.fields.as_deref().unwrap_or(&[]);
             let values = node.values.as_deref().unwrap_or(&[]);
             let rows: Vec<(String, Option<String>)> = fields
@@ -195,7 +266,7 @@ pub fn search_graph(graph: &ParsedGraph, query: &str) -> Vec<SearchResult> {
                 let fm = if field_part.is_empty() {
                     Some(FuzzyMatch { score: 0, indices: Vec::new() })
                 } else {
-                    fuzzy_score(field_part, &name)
+                    name_score(field_part, &name)
                 };
                 let Some(fm) = fm else { continue };
                 let mut r = SearchResult::of(ni, node, tm.score + fm.score);
@@ -209,7 +280,7 @@ pub fn search_graph(graph: &ParsedGraph, query: &str) -> Vec<SearchResult> {
         }
     } else {
         for (ni, node) in graph.nodes.iter().enumerate() {
-            if let Some(tm) = fuzzy_score(q, &node.name) {
+            if let Some(tm) = name_score(q, &node.name) {
                 let mut r = SearchResult::of(ni, node, tm.score + 3);
                 r.match_indices = tm.indices;
                 out.push(r);
@@ -224,7 +295,7 @@ pub fn search_graph(graph: &ParsedGraph, query: &str) -> Vec<SearchResult> {
                 out.push(r);
             }
             for (ri, f) in node.fields.as_deref().unwrap_or(&[]).iter().enumerate() {
-                if let Some(fm) = fuzzy_score(q, &f.name) {
+                if let Some(fm) = name_score(q, &f.name) {
                     let mut r = SearchResult::of(ni, node, fm.score);
                     r.field_name = Some(f.name.clone());
                     r.field_type = Some(f.type_.clone());
@@ -256,7 +327,7 @@ pub fn search_graph(graph: &ParsedGraph, query: &str) -> Vec<SearchResult> {
             }
             let field_count = node.fields.as_deref().map(|f| f.len()).unwrap_or(0);
             for (vi, v) in node.values.as_deref().unwrap_or(&[]).iter().enumerate() {
-                if let Some(vm) = fuzzy_score(q, &v.name) {
+                if let Some(vm) = name_score(q, &v.name) {
                     let mut r = SearchResult::of(ni, node, vm.score);
                     r.field_name = Some(v.name.clone());
                     r.row_index = Some(field_count + vi);
@@ -345,6 +416,50 @@ mod tests {
         assert_eq!(top.type_name, "User");
         assert_eq!(top.field_name.as_deref(), Some("name"));
         assert!(top.type_match_indices.is_some());
+    }
+
+    #[test]
+    fn typo_score_takes_swaps_and_slips_within_budget() {
+        assert!(typo_score("repositroy", "Repository").is_some());
+        assert!(typo_score("reposotory", "Repository").is_some());
+        // A prefix with a slip: the name is still being typed.
+        assert!(typo_score("reop", "Repository").is_some());
+        assert!(typo_score("rx", "Rx").is_none(), "no typos under three chars");
+        assert!(typo_score("xyzzy", "Repository").is_none());
+        let close = typo_score("repositroy", "Repository").unwrap();
+        let far = typo_score("repostiroy", "Repository").unwrap();
+        assert!(close.score > far.score);
+    }
+
+    #[test]
+    fn typo_hit_outranks_a_scattered_subsequence() {
+        // `repositroy` is in order in the long field name, not in the type's.
+        let g = sdl_to_graph(
+            "type Query { repository: Repository } \
+             type Repository { id: ID!, repositoryDeployKeySetting: String }",
+            &SdlToGraphOptions::default(),
+        );
+        let results = search_graph(&g, "repositroy");
+        let pos = |f: &dyn Fn(&SearchResult) -> bool| results.iter().position(|r| f(r)).unwrap();
+        let ty = pos(&|r| r.type_name == "Repository" && r.field_name.is_none());
+        let long = pos(&|r| r.field_name.as_deref() == Some("repositoryDeployKeySetting"));
+        assert!(ty < long, "{results:#?}");
+        assert!(results.iter().any(|r| r.field_name.as_deref() == Some("repository")));
+    }
+
+    #[test]
+    fn exact_hit_outranks_its_typo() {
+        let exact = name_score("repository", "Repository").unwrap();
+        let typo = name_score("repositroy", "Repository").unwrap();
+        assert_eq!(exact.score - typo.score, TYPO_PENALTY);
+    }
+
+    #[test]
+    fn typo_prefers_the_whole_name_at_equal_edits() {
+        let title = typo_score("titel", "title").unwrap();
+        assert_eq!(title.indices.len(), 5);
+        let timeline = typo_score("titel", "timeline").unwrap();
+        assert!(title.score > timeline.score, "{} vs {}", title.score, timeline.score);
     }
 
     #[test]
